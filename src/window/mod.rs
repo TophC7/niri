@@ -125,6 +125,10 @@ pub struct ResolvedWindowRules {
 
     /// Rules for this window's popups.
     pub popups: ResolvedPopupsRules,
+
+    /// Pass through mouse side buttons (Back/Forward) instead of using them
+    /// for interactive move/resize.
+    pub passthrough_mouse_buttons: Option<bool>,
 }
 
 impl<'a> WindowRef<'a> {
@@ -308,6 +312,9 @@ impl ResolvedWindowRules {
                     .merge_with(&rule.background_effect);
 
                 resolved.popups.merge_with(&rule.popups);
+                if let Some(x) = rule.passthrough_mouse_buttons {
+                    resolved.passthrough_mouse_buttons = Some(x);
+                }
             }
 
             resolved.open_on_output = open_on_output.map(|x| x.to_owned());

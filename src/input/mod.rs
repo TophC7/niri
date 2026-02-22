@@ -2957,42 +2957,51 @@ impl State {
             if let Some(mapped) = self.niri.window_under_cursor() {
                 let window = mapped.window.clone();
 
-                // Check if we need to start an interactive move.
-                if button == Some(MouseButton::Left) && !pointer.is_grabbed() {
-                    if is_overview_open || mod_down {
-                        let location = pointer.current_location();
+                // Check if we need to start an interactive move. MouseBack does this without a
+                // modifier unless the window rule explicitly passes side buttons through.
+                let passthrough = mapped.rules().passthrough_mouse_buttons == Some(true);
+                let is_move = !pointer.is_grabbed()
+                    && ((button == Some(MouseButton::Left) && (is_overview_open || mod_down))
+                        || (button == Some(MouseButton::Back)
+                            && !self.is_inhibiting_shortcuts()
+                            && !passthrough));
+                if is_move {
+                    let location = pointer.current_location();
 
+                    if !is_overview_open {
+                        self.niri.layout.activate_window(&window);
+                    }
+
+                    let start_data = PointerGrabStartData {
+                        focus: None,
+                        button: button_code,
+                        location,
+                    };
+                    let start_data = AnyStartData::Pointer(start_data);
+                    let icon = CursorIcon::Grabbing;
+                    if let Some(grab) =
+                        MoveGrab::new(self, start_data, window.clone(), false, Some(icon))
+                    {
+                        pointer.set_grab(self, grab, serial, Focus::Clear);
+
+                        // In the overview, we click to activate the window and close the overview;
+                        // changing the cursor immediately would be distracting.
                         if !is_overview_open {
-                            self.niri.layout.activate_window(&window);
-                        }
-
-                        let start_data = PointerGrabStartData {
-                            focus: None,
-                            button: button_code,
-                            location,
-                        };
-                        let start_data = AnyStartData::Pointer(start_data);
-                        let icon = CursorIcon::Grabbing;
-                        if let Some(grab) =
-                            MoveGrab::new(self, start_data, window.clone(), false, Some(icon))
-                        {
-                            pointer.set_grab(self, grab, serial, Focus::Clear);
-
-                            // Set the cursor to Grabbing right away for Mod+LMB since it doesn't
-                            // do any other gesture.
-                            //
-                            // In the overview, we click to activate window and close the overview,
-                            // in this case setting the cursor right away would be distracting.
-                            if !is_overview_open {
-                                self.niri
-                                    .cursor_manager
-                                    .set_cursor_image(CursorImageStatus::Named(icon));
-                            }
+                            self.niri
+                                .cursor_manager
+                                .set_cursor_image(CursorImageStatus::Named(icon));
                         }
                     }
                 }
                 // Check if we need to start an interactive resize.
-                else if button == Some(MouseButton::Right) && !pointer.is_grabbed() && mod_down {
+                // MouseForward triggers resize directly (no modifier needed),
+                // unless the window rule has passthrough-mouse-buttons.
+                else if !pointer.is_grabbed()
+                    && ((button == Some(MouseButton::Right) && mod_down)
+                        || (button == Some(MouseButton::Forward)
+                            && !self.is_inhibiting_shortcuts()
+                            && !passthrough))
+                {
                     let location = pointer.current_location();
                     let (output, pos_within_output) = self.niri.output_under(location).unwrap();
                     let edges = self
@@ -3083,6 +3092,7 @@ impl State {
                 // FIXME: granular.
                 self.niri.queue_redraw_all();
             }
+
         };
 
         self.update_pointer_contents();
