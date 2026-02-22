@@ -90,6 +90,8 @@ pub struct WindowRule {
     pub popups: PopupsRule,
     #[knuffel(child, unwrap(argument))]
     pub passthrough_mouse_buttons: Option<bool>,
+    #[knuffel(child, unwrap(argument))]
+    pub inhibit_shortcuts: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
