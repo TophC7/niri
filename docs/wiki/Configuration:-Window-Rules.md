@@ -540,7 +540,8 @@ These properties apply continuously to open windows.
 
 By default, the Back mouse button starts an interactive window move and the Forward mouse button starts an interactive resize when the pointer is over a resize edge.
 Set this property to `true` to pass those side buttons through to matching applications instead.
-An explicit `MouseBack` or `MouseForward` bind always takes precedence over both behaviors.
+Shortcut inhibition also passes them through.
+An explicit `MouseBack` or `MouseForward` bind takes precedence unless inhibited; set `allow-inhibiting=false` on a bind that must always run.
 
 ```kdl
 // Let Firefox handle its own Back and Forward mouse buttons.

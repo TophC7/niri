@@ -2893,6 +2893,8 @@ impl State {
         let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
         let modifiers = modifiers_from_state(mods);
         let mod_down = modifiers.contains(mod_key.to_modifiers());
+        let is_inhibiting_shortcuts = self.is_inhibiting_shortcuts();
+        let inhibitable_shortcuts_allowed = shortcut_is_allowed(is_inhibiting_shortcuts, true);
 
         if ButtonState::Pressed == button_state {
             let mut is_mru_open = false;
@@ -2932,6 +2934,7 @@ impl State {
                         make_binds_iter(&config, &mut self.niri.window_mru_ui, modifiers);
                     find_configured_bind(bindings, mod_key, trigger, mods)
                 })
+                .filter(|bind| shortcut_is_allowed(is_inhibiting_shortcuts, bind.allow_inhibiting))
                 .filter(|bind| {
                     !self.niri.screenshot_ui.is_open() || allowed_during_screenshot(&bind.action)
                 }) {
@@ -2975,7 +2978,11 @@ impl State {
                 }
             }
 
-            if button == Some(MouseButton::Middle) && !pointer.is_grabbed() && mod_down {
+            if inhibitable_shortcuts_allowed
+                && button == Some(MouseButton::Middle)
+                && !pointer.is_grabbed()
+                && mod_down
+            {
                 let output_ws = if is_overview_open {
                     self.niri.workspace_under_cursor(true)
                 } else {
@@ -3019,7 +3026,8 @@ impl State {
                 // Check if we need to start an interactive move. MouseBack does this without a
                 // modifier unless the window rule explicitly passes side buttons through.
                 let passthrough = mapped.rules().passthrough_mouse_buttons == Some(true);
-                let is_move = !pointer.is_grabbed()
+                let is_move = inhibitable_shortcuts_allowed
+                    && !pointer.is_grabbed()
                     && ((button == Some(MouseButton::Left) && (is_overview_open || mod_down))
                         || (button == Some(MouseButton::Back) && !passthrough));
                 if is_move {
@@ -3053,7 +3061,8 @@ impl State {
                 // Check if we need to start an interactive resize.
                 // MouseForward triggers resize directly (no modifier needed),
                 // unless the window rule has passthrough-mouse-buttons.
-                else if !pointer.is_grabbed()
+                else if inhibitable_shortcuts_allowed
+                    && !pointer.is_grabbed()
                     && ((button == Some(MouseButton::Right) && mod_down)
                         || (button == Some(MouseButton::Forward) && !passthrough))
                 {
@@ -4594,6 +4603,10 @@ impl State {
     }
 }
 
+fn shortcut_is_allowed(is_inhibiting_shortcuts: bool, allow_inhibiting: bool) -> bool {
+    !is_inhibiting_shortcuts || !allow_inhibiting
+}
+
 /// Check whether the key should be intercepted and mark intercepted
 /// pressed keys as `suppressed`, thus preventing `releases` corresponding
 /// to them from being delivered.
@@ -4662,11 +4675,11 @@ fn should_intercept_key<'a>(
 
     match (final_bind, pressed) {
         (Some(bind), true) => {
-            if is_inhibiting_shortcuts && bind.allow_inhibiting {
-                FilterResult::Forward
-            } else {
+            if shortcut_is_allowed(is_inhibiting_shortcuts, bind.allow_inhibiting) {
                 suppressed_keys.insert(key_code);
                 FilterResult::Intercept(Some(bind))
+            } else {
+                FilterResult::Forward
             }
         }
         (_, false) => {
@@ -5398,6 +5411,13 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn shortcut_inhibition_filters_inhibitable_inputs() {
+        assert!(shortcut_is_allowed(false, true));
+        assert!(!shortcut_is_allowed(true, true));
+        assert!(shortcut_is_allowed(true, false));
     }
 
     #[test]
