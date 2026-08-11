@@ -1655,6 +1655,46 @@ fn check_ops_with_options(
 }
 
 #[test]
+fn consume_or_expel_window_moves_between_outputs_at_column_edge() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddOutput(2),
+        Op::FocusOutput(1),
+    ]);
+    let output1 = layout
+        .outputs()
+        .find(|output| output.name() == "output1")
+        .unwrap()
+        .clone();
+    let output2 = layout
+        .outputs()
+        .find(|output| output.name() == "output2")
+        .unwrap()
+        .clone();
+    let window_output = |layout: &Layout<TestWindow>| {
+        layout
+            .workspaces()
+            .find_map(|(monitor, _, workspace)| {
+                workspace
+                    .has_window(&1)
+                    .then(|| monitor.unwrap().output_name().to_owned())
+            })
+            .unwrap()
+    };
+
+    assert!(layout.consume_or_expel_window_right_or_to_output(&output2));
+    layout.verify_invariants();
+    assert_eq!(window_output(&layout), "output2");
+
+    assert!(layout.consume_or_expel_window_left_or_to_output(&output1));
+    layout.verify_invariants();
+    assert_eq!(window_output(&layout), "output1");
+}
+
+#[test]
 fn operations_dont_panic() {
     if std::env::var_os("RUN_SLOW_TESTS").is_none() {
         eprintln!("ignoring slow test");

@@ -891,6 +891,8 @@ mod tests {
                 default-window-height { fixed 500; }
                 default-column-display "tabbed"
                 default-floating-position x=100 y=-200 relative-to="bottom-left"
+                passthrough-mouse-buttons true
+                inhibit-shortcuts true
 
                 focus-ring {
                     off
@@ -1898,6 +1900,12 @@ mod tests {
                             saturation: None,
                         },
                     },
+                    passthrough_mouse_buttons: Some(
+                        true,
+                    ),
+                    inhibit_shortcuts: Some(
+                        true,
+                    ),
                 },
             ],
             layer_rules: [

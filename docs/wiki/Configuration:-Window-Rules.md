@@ -58,6 +58,8 @@ window-rule {
     default-column-display "tabbed"
     default-floating-position x=100 y=200 relative-to="bottom-left"
     scroll-factor 0.75
+    passthrough-mouse-buttons true
+    inhibit-shortcuts true
 
     focus-ring {
         // off
@@ -533,6 +535,40 @@ window-rule {
 ### Dynamic Properties
 
 These properties apply continuously to open windows.
+
+#### `passthrough-mouse-buttons`
+
+By default, the Back mouse button starts an interactive window move and the Forward mouse button starts an interactive resize when the pointer is over a resize edge.
+Set this property to `true` to pass those side buttons through to matching applications instead.
+An explicit `MouseBack` or `MouseForward` bind always takes precedence over both behaviors.
+
+```kdl
+// Let Firefox handle its own Back and Forward mouse buttons.
+window-rule {
+    match app-id="firefox"
+    passthrough-mouse-buttons true
+}
+```
+
+#### `inhibit-shortcuts`
+
+Set this property to `true` to inhibit compositor shortcuts whenever the matching window has keyboard focus, even if the application does not request the Wayland keyboard-shortcuts-inhibit protocol itself.
+Bindings with `allow-inhibiting=false` remain available.
+
+The `toggle-keyboard-shortcuts-inhibit` action temporarily disables the rule and any active protocol inhibitor for the focused window.
+The rule becomes active again after the window loses and regains keyboard focus.
+The toggle action is always available while shortcuts are inhibited.
+
+```kdl
+window-rule {
+    match app-id="gamescope"
+    inhibit-shortcuts true
+}
+
+binds {
+    Mod+Escape { toggle-keyboard-shortcuts-inhibit; }
+}
+```
 
 #### `block-out-from`
 

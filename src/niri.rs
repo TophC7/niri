@@ -336,10 +336,6 @@ pub struct Niri {
     pub is_fdo_idle_inhibited: Arc<AtomicBool>,
     pub keyboard_shortcuts_inhibiting_surfaces: HashMap<WlSurface, KeyboardShortcutsInhibitor>,
 
-    /// Windows where the user manually toggled off rule-based shortcut inhibition.
-    /// Cleared when the window regains keyboard focus.
-    pub rule_inhibit_disabled: HashSet<MappedId>,
-
     /// Most recent XKB settings from org.freedesktop.locale1.
     pub xkb_from_locale1: Option<Xkb>,
 
@@ -1275,6 +1271,21 @@ impl State {
                 focus
             );
 
+            let focused_mapped_id = |focus: &KeyboardFocus| {
+                let KeyboardFocus::Layout {
+                    surface: Some(surface),
+                } = focus
+                else {
+                    return None;
+                };
+                self.niri
+                    .layout
+                    .find_window_and_output(surface)
+                    .map(|(mapped, _)| mapped.id())
+            };
+            let previous_mapped_id = focused_mapped_id(&self.niri.keyboard_focus);
+            let next_mapped_id = focused_mapped_id(&focus);
+
             // Tell the windows their new focus state for window rule purposes.
             if let KeyboardFocus::Layout {
                 surface: Some(surface),
@@ -1290,11 +1301,8 @@ impl State {
             {
                 if let Some((mapped, _)) = self.niri.layout.find_window_and_output_mut(surface) {
                     mapped.set_is_focused(true);
-
-                    // Re-enable rule-based shortcut inhibition when the window regains focus
-                    // (clears any manual toggle-off the user did previously).
-                    if mapped.rules().inhibit_shortcuts == Some(true) {
-                        self.niri.rule_inhibit_disabled.remove(&mapped.id());
+                    if previous_mapped_id != next_mapped_id {
+                        mapped.set_shortcuts_inhibit_rule_disabled(false);
                     }
 
                     // If `mapped` does not have a focus timestamp, then the window is newly
@@ -2606,7 +2614,6 @@ impl Niri {
             idle_inhibiting_surfaces: HashSet::new(),
             is_fdo_idle_inhibited: Arc::new(AtomicBool::new(false)),
             keyboard_shortcuts_inhibiting_surfaces: HashMap::new(),
-            rule_inhibit_disabled: HashSet::new(),
             xkb_from_locale1: None,
             cursor_manager,
             cursor_texture_cache: Default::default(),

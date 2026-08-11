@@ -91,6 +91,9 @@ pub struct Mapped {
     /// Whether this window has the keyboard focus.
     is_focused: bool,
 
+    /// Whether the window-rule shortcut inhibitor is manually disabled until focus returns.
+    shortcuts_inhibit_rule_disabled: bool,
+
     /// Whether this window is the active window in its column.
     is_active_in_column: bool,
 
@@ -287,6 +290,7 @@ impl Mapped {
             offscreen_data: RefCell::new(None),
             is_urgent: false,
             is_focused: false,
+            shortcuts_inhibit_rule_disabled: false,
             is_active_in_column: true,
             is_floating: false,
             is_window_cast_target: false,
@@ -369,6 +373,14 @@ impl Mapped {
 
     pub fn is_focused(&self) -> bool {
         self.is_focused
+    }
+
+    pub fn shortcuts_inhibit_rule_disabled(&self) -> bool {
+        self.shortcuts_inhibit_rule_disabled
+    }
+
+    pub fn set_shortcuts_inhibit_rule_disabled(&mut self, disabled: bool) {
+        self.shortcuts_inhibit_rule_disabled = disabled;
     }
 
     pub fn is_active_in_column(&self) -> bool {

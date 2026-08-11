@@ -283,7 +283,7 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(long, action = clap::ArgAction::Set))]
         path: Option<String>,
     },
-    /// Enable or disable the keyboard shortcuts inhibitor (if any) for the focused surface.
+    /// Enable or disable shortcut inhibition for the focused surface or matching window rule.
     ToggleKeyboardShortcutsInhibit {},
     /// Close a window.
     #[cfg_attr(feature = "clap", clap(about = "Close the focused window"))]

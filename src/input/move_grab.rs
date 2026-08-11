@@ -345,11 +345,11 @@ impl PointerGrab<State> for MoveGrab {
             return;
         }
 
-        // When moving with the left button, right toggles floating, and vice versa.
-        let toggle_floating_button = if start_data.button == 0x110 {
-            0x111
-        } else {
+        // Right toggles floating unless right initiated the move, then left does.
+        let toggle_floating_button = if start_data.button == 0x111 {
             0x110
+        } else {
+            0x111
         };
         if event.state != ButtonState::Pressed || event.button != toggle_floating_button {
             return;

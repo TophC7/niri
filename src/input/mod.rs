@@ -49,7 +49,7 @@ use self::spatial_movement_grab::SpatialMovementGrab;
 use crate::dbus::freedesktop_a11y::KbMonBlock;
 use crate::layout::scrolling::ScrollDirection;
 use crate::layout::{ActivateWindow, LayoutElement as _};
-use crate::niri::{CastTarget, PointerVisibility, State};
+use crate::niri::{CastTarget, KeyboardFocus, PointerVisibility, State};
 use crate::ui::mru::{WindowMru, WindowMruUi};
 use crate::ui::screenshot_ui::ScreenshotUi;
 use crate::utils::spawning::{spawn, spawn_sh};
@@ -70,6 +70,23 @@ pub mod touch_overview_grab;
 use backend_ext::{NiriInputBackend as InputBackend, NiriInputDevice as _};
 
 pub const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
+
+fn toggled_shortcuts_inhibit_states(
+    protocol_active: Option<bool>,
+    rule_disabled: Option<bool>,
+) -> (Option<bool>, Option<bool>) {
+    let was_inhibiting = protocol_active == Some(true) || rule_disabled == Some(false);
+    let protocol_active = protocol_active.map(|active| {
+        if active {
+            false
+        } else {
+            !was_inhibiting && rule_disabled.is_none()
+        }
+    });
+    let rule_disabled = rule_disabled.map(|_| was_inhibiting);
+
+    (protocol_active, rule_disabled)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TabletData {
@@ -397,8 +414,37 @@ impl State {
         Some(pos + target_geo.loc)
     }
 
+    fn focused_shortcuts_inhibit_rule_disabled(&self) -> Option<bool> {
+        let KeyboardFocus::Layout {
+            surface: Some(surface),
+        } = &self.niri.keyboard_focus
+        else {
+            return None;
+        };
+        let (mapped, _) = self.niri.layout.find_window_and_output(surface)?;
+
+        (mapped.rules().inhibit_shortcuts == Some(true))
+            .then(|| mapped.shortcuts_inhibit_rule_disabled())
+    }
+
+    fn set_focused_shortcuts_inhibit_rule_disabled(&mut self, disabled: bool) {
+        let KeyboardFocus::Layout {
+            surface: Some(surface),
+        } = &self.niri.keyboard_focus
+        else {
+            return;
+        };
+        let surface = surface.clone();
+        let Some((mapped, _)) = self.niri.layout.find_window_and_output_mut(&surface) else {
+            return;
+        };
+
+        if mapped.rules().inhibit_shortcuts == Some(true) {
+            mapped.set_shortcuts_inhibit_rule_disabled(disabled);
+        }
+    }
+
     fn is_inhibiting_shortcuts(&self) -> bool {
-        // Protocol-based inhibitor (app requested via Wayland protocol).
         let protocol_inhibit = self
             .niri
             .keyboard_focus
@@ -410,19 +456,7 @@ impl State {
             })
             .is_some_and(KeyboardShortcutsInhibitor::is_active);
 
-        if protocol_inhibit {
-            return true;
-        }
-
-        // Rule-based inhibitor: check if focused layout window has inhibit-shortcuts rule
-        // and the user hasn't manually toggled it off.
-        if let Some(mapped) = self.niri.layout.focus() {
-            if mapped.rules().inhibit_shortcuts == Some(true) {
-                return !self.niri.rule_inhibit_disabled.contains(&mapped.id());
-            }
-        }
-
-        false
+        protocol_inhibit || self.focused_shortcuts_inhibit_rule_disabled() == Some(false)
     }
 
     fn on_keyboard<I: InputBackend>(
@@ -848,26 +882,25 @@ impl State {
                 }
             }
             Action::ToggleKeyboardShortcutsInhibit => {
-                // First try protocol-based inhibitor.
-                if let Some(inhibitor) = self.niri.keyboard_focus.surface().and_then(|surface| {
+                let rule_disabled = self.focused_shortcuts_inhibit_rule_disabled();
+                let inhibitor = self.niri.keyboard_focus.surface().and_then(|surface| {
                     self.niri
                         .keyboard_shortcuts_inhibiting_surfaces
                         .get(surface)
-                }) {
-                    if inhibitor.is_active() {
-                        inhibitor.inactivate();
-                    } else {
+                });
+                let protocol_active = inhibitor.map(KeyboardShortcutsInhibitor::is_active);
+                let (protocol_active, rule_disabled) =
+                    toggled_shortcuts_inhibit_states(protocol_active, rule_disabled);
+
+                if let (Some(inhibitor), Some(active)) = (inhibitor, protocol_active) {
+                    if active {
                         inhibitor.activate();
+                    } else {
+                        inhibitor.inactivate();
                     }
                 }
-                // Then handle rule-based inhibitor.
-                else if let Some(mapped) = self.niri.layout.focus() {
-                    if mapped.rules().inhibit_shortcuts == Some(true) {
-                        let id = mapped.id();
-                        if !self.niri.rule_inhibit_disabled.remove(&id) {
-                            self.niri.rule_inhibit_disabled.insert(id);
-                        }
-                    }
+                if let Some(disabled) = rule_disabled {
+                    self.set_focused_shortcuts_inhibit_rule_disabled(disabled);
                 }
             }
             Action::CloseWindow => {
@@ -2988,9 +3021,7 @@ impl State {
                 let passthrough = mapped.rules().passthrough_mouse_buttons == Some(true);
                 let is_move = !pointer.is_grabbed()
                     && ((button == Some(MouseButton::Left) && (is_overview_open || mod_down))
-                        || (button == Some(MouseButton::Back)
-                            && !self.is_inhibiting_shortcuts()
-                            && !passthrough));
+                        || (button == Some(MouseButton::Back) && !passthrough));
                 if is_move {
                     let location = pointer.current_location();
 
@@ -3024,9 +3055,7 @@ impl State {
                 // unless the window rule has passthrough-mouse-buttons.
                 else if !pointer.is_grabbed()
                     && ((button == Some(MouseButton::Right) && mod_down)
-                        || (button == Some(MouseButton::Forward)
-                            && !self.is_inhibiting_shortcuts()
-                            && !passthrough))
+                        || (button == Some(MouseButton::Forward) && !passthrough))
                 {
                     let location = pointer.current_location();
                     let (output, pos_within_output) = self.niri.output_under(location).unwrap();
@@ -3118,7 +3147,6 @@ impl State {
                 // FIXME: granular.
                 self.niri.queue_redraw_all();
             }
-
         };
 
         self.update_pointer_contents();
@@ -5349,6 +5377,28 @@ mod tests {
 
     use super::*;
     use crate::animation::Clock;
+
+    #[test]
+    fn toggles_shortcuts_inhibit_sources_together() {
+        let cases = [
+            ((None, None), (None, None)),
+            ((Some(false), None), (Some(true), None)),
+            ((Some(true), None), (Some(false), None)),
+            ((None, Some(false)), (None, Some(true))),
+            ((None, Some(true)), (None, Some(false))),
+            ((Some(false), Some(false)), (Some(false), Some(true))),
+            ((Some(true), Some(false)), (Some(false), Some(true))),
+            ((Some(false), Some(true)), (Some(false), Some(false))),
+            ((Some(true), Some(true)), (Some(false), Some(true))),
+        ];
+
+        for ((protocol_active, rule_disabled), expected) in cases {
+            assert_eq!(
+                toggled_shortcuts_inhibit_states(protocol_active, rule_disabled),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn bindings_suppress_keys() {
