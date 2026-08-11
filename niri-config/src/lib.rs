@@ -1384,6 +1384,8 @@ mod tests {
                 default-floating-position x=100 y=-200 relative-to="bottom-left"
                 on-xdg-activate "ignore"
                 variable-refresh-rate "fullscreen-only"
+                passthrough-mouse-buttons true
+                inhibit-shortcuts true
 
                 focus-ring {
                     off
@@ -2427,6 +2429,12 @@ mod tests {
                             saturation: None,
                         },
                     },
+                    passthrough_mouse_buttons: Some(
+                        true,
+                    ),
+                    inhibit_shortcuts: Some(
+                        true,
+                    ),
                 },
             ],
             layer_rules: [
